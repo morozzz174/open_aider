@@ -38,25 +38,29 @@
    - модель-алиас `coder` (Groq qwen3.8-27b + вся цепочка fallback);
    - рабочая папка `C:\Users\Work\aider-workspace` (создаётся и инициализируется как git-репозиторий при необходимости).
 
-   **Автозагрузка файлов.** Aider по своей архитектуре не читает файлы сам: он видит только то, что добавлено в чат (плюс карту репозитория). Поэтому `start-aider.ps1` при старте автоматически добавляет в чат все текстовые/кодовые файлы из рабочей папки (рекурсивно, включая вложенные проекты). Пропускаются `.git`, `node_modules`, `.venv`, `dist/build`, бинарники, lock-файлы, файлы больше 200 КБ, `.env` и файлы с секретами. По умолчанию подключается до 60 файлов; лимиты можно менять:
-   ```powershell
-   .\start-aider.ps1 -MaxAutoFiles 100 -MaxFileKB 300
-   .\start-aider.ps1 -AutoFilesReadOnly      # видит все файлы, но не редактирует их без /add
-   .\start-aider.ps1 -NoAutoFiles            # отключить автозагрузку, добавлять вручную через /add
-   ```
-   Если проект большой, лучше запускать Aider с `-Workspace <папка_проекта>` и при необходимости `-NoAutoFiles`, добавляя нужные файлы через `/add путь\к\файлу` (поддерживаются маски, например `/add src/*.py`) или `/read-only`.
+   **Контекст и проверки.** По умолчанию Aider больше не загружает все файлы проекта: он видит repo map, читает `AGENTS.md` (если есть) и получает нужные файлы точечно через `/add` и `/read-only`. Если в проекте есть `.aider.conf.yml`, Aider сам подхватывает `AGENTS.md`, auto-lint, auto-test и восстановление истории. Для ClipMaker check-скрипт: `scripts\check.ps1`.
 
-   Полезные параметры:
+   Старое поведение автозагрузки доступно явно:
+   ```powershell
+   .\start-aider.ps1 -AutoFiles                # загрузить все текстовые файлы editable
+   .\start-aider.ps1 -AutoFilesReadOnly        # загрузить все, но только для чтения
+   .\start-aider.ps1 -NoAutoFiles              # запретить автозагрузку (по умолчанию и так выключена)
+   .\start-aider.ps1 -AutoFiles -MaxAutoFiles 100 -MaxFileKB 300
+   ```
+   В автозагрузке пропускаются `.git`, `node_modules`, `.venv`, `venv`, `dist/build`, бинарники, lock-файлы, файлы больше 200 КБ, `.env`, `AGENTS.md`, `.aider*` и файлы с секретами. Если проект большой, лучше запускать Aider с `-Workspace <папка_проекта>` и добавлять нужные файлы через `/add путь\к\файлу` (поддерживаются маски, например `/add src/*.py`) или `/read-only`.
+
+   **Новые возможности запуска:**
    ```powershell
    .\start-aider.ps1 -Workspace D:\myproject -Model coder
-   .\start-aider.ps1 -Model cf-qwen3.8-27b
-   .\start-aider.ps1 -Port 4001 -Model coder
-   .\start-aider.ps1 -Model coder -AiderArgs '--message','Создай main.py','--yes-always'
+   .\start-aider.ps1 -Mode code                 # обычные правки (diff) — по умолчанию
+   .\start-aider.ps1 -Mode plan                 # architect: план + editor-model
+   .\start-aider.ps1 -Mode plan -EditorModel coder
+   .\start-aider.ps1 -Mode ask                  # только вопросы/чтение, без правок
+   .\start-aider.ps1 -AutoCommits               # включить auto-commits Aider (осторожно)
+   .\start-aider.ps1 -AutoYes                   # авто-подтверждение команд (осторожно)
+   .\start-aider.ps1 -Model coder -AiderArgs '--message','Создай main.py'
    ```
-   Скрипт по умолчанию запускает Aider с `--no-auto-commits`. Чтобы включить автокоммиты Aider, добавьте:
-   ```powershell
-   .\start-aider.ps1 -AiderArgs '--auto-commits'
-   ```
+   По умолчанию: `--restore-chat-history` (продолжать прошлый чат), `--weak-model openai/groq-gpt-oss-20b` (дешёвые служебные задачи), `--dark-mode --pretty --notifications`, `--no-auto-commits`; для Python-файлов работает auto-lint, а при наличии `scripts\check.ps1` или `.aider.conf.yml` — auto-test.
    Для коммитов Aider нужен настроенный git identity:
    ```powershell
    git config --global user.name "Ваше Имя"
@@ -70,7 +74,29 @@
 1. Двойной клик по ярлыку `Aider`.
 2. В диалоге выберите папку проекта (запоминается последняя выбранная; при отмене ничего не запускается).
 3. Лаунчер сам проверит роутер на `127.0.0.1:4000` и, если он не запущен, стартует его скрыто в фоне (первый старт 1–2 минуты, ожидание до 180 секунд).
-4. После готовности роутера в этом же окне откроется Aider для выбранной папки: модель `coder` (Groq + вся цепочка fallback), автоматическая загрузка файлов проекта.
+4. После готовности роутера в этом же окне откроется Aider для выбранной папки: модель `coder` (Groq + вся цепочка fallback), точечный контекст, `AGENTS.md` read-only, auto-lint/test и восстановление истории.
+
+### Aider Machine: работа во всей машине
+
+На рабочем столе есть отдельные ярлыки:
+- `Aider Machine.lnk` — вся машина, права текущего пользователя, `-AutoYes`.
+- `Aider Machine Admin.lnk` — то же, но с запросом UAC и правами администратора (для `winget`, установки в системные папки, служб).
+
+Как это устроено:
+- Aider запускается с cwd `C:\`, `--no-git`, `--map-tokens 0` (без сканирования всего диска и без git).
+- Автозагрузка файлов отключена; история чата хранится в `%LOCALAPPDATA%\AiderMachine`.
+- Модель читает файлы через `/read-only C:\путь\файл` и редактирует явно добавленные файлы через `/add C:\путь\файл` (только внутри `C:\`; для другого диска — `-MachineRoot D:\`).
+- Команды выполняются из `C:\`: можно запускать `winget`, `pip`, скрипты, проверять `--version`, тесты и т.д.
+- `-AutoYes` автоматически подтверждает предложенные моделью shell-команды и правки. Это удобно, но опасно: нет git и `/undo`, изменения применяются сразу. Перед рискованными действиями делайте резервную копию.
+- Инструкции для режима всей машины: `C:\Users\Work\llm-router\AGENTS.machine.md` (подключается read-only автоматически).
+
+Запуск из консоли:
+```powershell
+.\launch-aider-machine.ps1 -AutoYes              # права пользователя
+.\launch-aider-machine.ps1 -Admin -AutoYes       # через UAC, администратор
+.\start-aider.ps1 -Machine -AutoYes              # напрямую, без лаунчера
+.\start-aider.ps1 -Machine -MachineRoot D:\ -AutoYes
+```
 
 Роутер продолжает работать скрыто и после закрытия Aider; следующие запуски ярлыка подключаются к нему сразу. Логи скрытого роутера: `router.out.log` и `router.err.log` в папке проекта. Если нужно применить изменения `.env` или перезапустить роутер, остановите процесс на порту 4000:
 

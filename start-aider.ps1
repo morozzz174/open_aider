@@ -2,12 +2,21 @@
 param(
     [string]$Workspace = 'C:\Users\Work\aider-workspace',
     [string]$Model = 'coder',
+    [string]$EditorModel = '',
+    [string]$WeakModel = 'groq-gpt-oss-20b',
+    [ValidateSet('code', 'plan', 'ask')]
+    [string]$Mode = 'code',
     [int]$Port = 4000,
     [switch]$NoGitInit,
     [switch]$NoAutoFiles,
+    [switch]$AutoFiles,
     [switch]$AutoFilesReadOnly,
     [int]$MaxAutoFiles = 60,
     [int]$MaxFileKB = 200,
+    [switch]$Machine,
+    [string]$MachineRoot = 'C:\',
+    [switch]$AutoYes,
+    [switch]$AutoCommits,
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$AiderArgs
 )
@@ -53,12 +62,20 @@ if (-not $routerOk) {
     exit 1
 }
 
-if (-not (Test-Path -LiteralPath $Workspace)) {
+if ($Machine) {
+    if (-not $MachineRoot) { $MachineRoot = 'C:\' }
+    $Workspace = [IO.Path]::GetFullPath($MachineRoot)
+    if (-not (Test-Path -LiteralPath $Workspace)) {
+        Write-Error "Machine root does not exist: $Workspace"
+        exit 1
+    }
+    $NoGitInit = $true
+} elseif (-not (Test-Path -LiteralPath $Workspace)) {
     New-Item -ItemType Directory -Path $Workspace | Out-Null
     Write-Host "Created workspace folder: $Workspace"
 }
 
-if (-not $NoGitInit) {
+if (-not $Machine -and -not $NoGitInit) {
     $isRepo = $false
     try {
         & git -C $Workspace rev-parse --is-inside-work-tree 2>$null | Out-Null
@@ -114,7 +131,8 @@ function Get-AutoProjectFiles {
     )
     $excludeNames = @(
         '.env', 'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'cargo.lock',
-        'poetry.lock', 'uv.lock', 'composer.lock', 'gemfile.lock', 'go.sum'
+        'poetry.lock', 'uv.lock', 'composer.lock', 'gemfile.lock', 'go.sum',
+        'agents.md', '.aider.conf.yml', '.aiderignore'
     )
 
     $maxBytes = [int64]$MaxKB * 1024
@@ -155,13 +173,76 @@ $aiderParams = @(
     '--model', "openai/$Model",
     '--openai-api-base', $base,
     '--openai-api-key', $env:LITELLM_MASTER_KEY,
-    '--edit-format', 'diff',
     '--no-show-model-warnings',
     '--no-check-update',
-    '--no-auto-commits'
+    '--restore-chat-history',
+    '--dark-mode',
+    '--pretty',
+    '--notifications'
 )
 
-if (-not $NoAutoFiles) {
+if ($AutoCommits -and -not $Machine) {
+    $aiderParams += @('--auto-commits', '--no-dirty-commits')
+} else {
+    $aiderParams += '--no-auto-commits'
+}
+
+if ($WeakModel) {
+    $aiderParams += @('--weak-model', "openai/$WeakModel")
+}
+
+if ($Mode -eq 'plan') {
+    $editor = if ($EditorModel) { $EditorModel } else { $Model }
+    $aiderParams += @('--architect', '--editor-model', "openai/$editor", '--editor-edit-format', 'diff')
+} elseif ($Mode -eq 'ask') {
+    $aiderParams += @('--chat-mode', 'ask')
+} else {
+    $aiderParams += @('--edit-format', 'diff')
+}
+
+if ($AutoYes) {
+    $aiderParams += '--yes-always'
+}
+
+if ($Machine) {
+    $machinePrompt = Join-Path $root 'AGENTS.machine.md'
+    $stateDir = Join-Path $env:LOCALAPPDATA 'AiderMachine'
+    try {
+        New-Item -ItemType Directory -Path $stateDir -Force | Out-Null
+    } catch {
+        Write-Warning "Cannot create Aider machine state dir: $stateDir"
+    }
+    $aiderParams += @(
+        '--no-git',
+        '--map-tokens', '0',
+        '--chat-history-file', (Join-Path $stateDir 'chat-history.md'),
+        '--input-history-file', (Join-Path $stateDir 'input.history')
+    )
+    if (Test-Path -LiteralPath $machinePrompt) {
+        $aiderParams += @('--read', $machinePrompt)
+    }
+    Write-Host "Aider MACHINE mode: root $Workspace (cwd), no git, no repo map, full shell/file access."
+    if ($AutoYes) {
+        Write-Host "AUTO-YES is ON: suggested shell commands and confirmations run without asking." -ForegroundColor Yellow
+    }
+} else {
+    $projectConf = Join-Path $Workspace '.aider.conf.yml'
+    $agents = Join-Path $Workspace 'AGENTS.md'
+    $checkScript = Join-Path $Workspace 'scripts\check.ps1'
+    if (Test-Path -LiteralPath $projectConf) {
+        Write-Host "Project config: .aider.conf.yml (AGENTS.md, auto-lint, auto-test)."
+    } else {
+        if (Test-Path -LiteralPath $agents) {
+            $aiderParams += @('--read', $agents)
+        }
+        if (Test-Path -LiteralPath $checkScript) {
+            $aiderParams += @('--auto-test', '--test-cmd', 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1')
+        }
+    }
+}
+
+$shouldAutoFiles = (-not $Machine) -and (-not $NoAutoFiles) -and ($AutoFiles -or $AutoFilesReadOnly)
+if ($shouldAutoFiles) {
     $autoFiles = @(Get-AutoProjectFiles -Root $Workspace -MaxKB $MaxFileKB)
     $totalFound = $autoFiles.Count
     if ($MaxAutoFiles -gt 0 -and $autoFiles.Count -gt $MaxAutoFiles) {
@@ -170,21 +251,23 @@ if (-not $NoAutoFiles) {
     }
     if ($autoFiles.Count -gt 0) {
         $flag = if ($AutoFilesReadOnly) { '--read' } else { '--file' }
-        $mode = if ($AutoFilesReadOnly) { 'read-only' } else { 'editable' }
+        $modeLabel = if ($AutoFilesReadOnly) { 'read-only' } else { 'editable' }
         foreach ($f in $autoFiles) {
             $aiderParams += @($flag, $f.FullName)
         }
-        Write-Host "Auto-loaded $($autoFiles.Count) project file(s) into Aider chat ($mode)."
+        Write-Host "Auto-loaded $($autoFiles.Count) project file(s) into Aider chat ($modeLabel)."
     } else {
         Write-Host "No project text files found in $Workspace. Use /add inside Aider or check the -Workspace path."
     }
+} elseif (-not $Machine) {
+    Write-Host "Context: targeted (use /add <file> or /read-only <file> inside Aider). Pass -AutoFiles to load all project files."
 }
 
 if ($AiderArgs -and $AiderArgs.Count -gt 0) {
     $aiderParams += $AiderArgs
 }
 
-Write-Host "Aider: model openai/$Model -> $base, workspace $Workspace"
+Write-Host "Aider: model openai/$Model, mode $Mode, workspace $Workspace -> $base"
 Push-Location -LiteralPath $Workspace
 try {
     & $aider @aiderParams

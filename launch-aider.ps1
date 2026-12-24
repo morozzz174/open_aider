@@ -2,7 +2,16 @@
 param(
     [string]$Workspace = '',
     [string]$Model = 'coder',
+    [string]$EditorModel = '',
+    [string]$WeakModel = 'groq-gpt-oss-20b',
+    [ValidateSet('code', 'plan', 'ask')]
+    [string]$Mode = 'code',
     [int]$Port = 4000,
+    [switch]$AutoFiles,
+    [switch]$Machine,
+    [string]$MachineRoot = 'C:\',
+    [switch]$AutoYes,
+    [switch]$AutoCommits,
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$AiderArgs
 )
@@ -39,8 +48,20 @@ if (-not (Test-Path -LiteralPath $envFile)) {
     exit 1
 }
 
-# Choose project folder if not passed explicitly
-if (-not $Workspace) {
+# Choose project folder if not passed explicitly.
+# Machine mode always uses MachineRoot and skips the folder dialog.
+if ($Machine) {
+    if (-not $MachineRoot) { $MachineRoot = 'C:\' }
+    $Workspace = [IO.Path]::GetFullPath($MachineRoot)
+    if (-not (Test-Path -LiteralPath $Workspace)) {
+        Show-ErrorBox "Machine root does not exist: $Workspace"
+        exit 1
+    }
+    Write-Host "Machine mode: Aider works in $Workspace (no git, no repo map, full machine access)." -ForegroundColor Yellow
+    if ($AutoYes) {
+        Write-Host "AUTO-YES: suggested shell commands will run without confirmation." -ForegroundColor Yellow
+    }
+} elseif (-not $Workspace) {
     Add-Type -AssemblyName System.Windows.Forms
     $lastFile = Join-Path $env:APPDATA 'aider-router-last-workspace.txt'
     $initial = 'C:\Users\Work\aider-workspace'
@@ -100,11 +121,23 @@ if (-not (Test-RouterPort -PortNumber $Port)) {
 
 $startAider = Join-Path $root 'start-aider.ps1'
 try {
-    if ($AiderArgs -and $AiderArgs.Count -gt 0) {
-        & $startAider -Workspace $Workspace -Model $Model -Port $Port -AiderArgs $AiderArgs
-    } else {
-        & $startAider -Workspace $Workspace -Model $Model -Port $Port
+    $launchParams = @{
+        Workspace = $Workspace
+        Model = $Model
+        EditorModel = $EditorModel
+        WeakModel = $WeakModel
+        Mode = $Mode
+        Port = $Port
+        AutoFiles = $AutoFiles
+        Machine = $Machine
+        MachineRoot = $MachineRoot
+        AutoYes = $AutoYes
+        AutoCommits = $AutoCommits
     }
+    if ($AiderArgs -and $AiderArgs.Count -gt 0) {
+        $launchParams['AiderArgs'] = $AiderArgs
+    }
+    & $startAider @launchParams
 } catch {
     Write-Host ''
     Write-Host "Aider exited with an error:" -ForegroundColor Red
