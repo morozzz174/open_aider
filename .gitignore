@@ -1,0 +1,19 @@
+# Секреты и локальные данные
+.env
+keys/
+.venv/
+aider-venv/
+.tiktoken-cache/
+
+# Логи установки и запуска
+*.log
+*.err
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Локальные рабочие файлы Aider
+aider-workspace/
+.aider*

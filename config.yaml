@@ -1,0 +1,219 @@
+model_list:
+  # ===== Основной алиас для Aider: coder = Groq qwen3.8-27b =====
+  - model_name: coder
+    litellm_params:
+      model: groq/qwen/qwen3.8-27b
+      api_key: os.environ/GROQ_API_KEY
+
+  # ===== Groq (нужен прокси при блокировке региона) =====
+  - model_name: groq-gpt-oss-120b
+    litellm_params:
+      model: groq/openai/gpt-oss-120b
+      api_key: os.environ/GROQ_API_KEY
+
+  - model_name: groq-gpt-oss-20b
+    litellm_params:
+      model: groq/openai/gpt-oss-20b
+      api_key: os.environ/GROQ_API_KEY
+
+  # ===== Cloudflare Workers AI (бесплатный дневной лимит, работает напрямую) =====
+  - model_name: cf-qwen3.8-27b
+    litellm_params:
+      model: cloudflare/@cf/qwen/qwen3.8-27b
+      api_key: os.environ/CLOUDFLARE_API_KEY
+
+  - model_name: cf-gpt-oss-120b
+    litellm_params:
+      model: cloudflare/@cf/openai/gpt-oss-120b
+      api_key: os.environ/CLOUDFLARE_API_KEY
+
+  - model_name: cf-qwen-coder-32b
+    litellm_params:
+      model: cloudflare/@cf/qwen/qwen2.5-coder-32b-instruct
+      api_key: os.environ/CLOUDFLARE_API_KEY
+
+  - model_name: cf-glm-4.7-flash
+    litellm_params:
+      model: cloudflare/@cf/zai-org/glm-4.7-flash
+      api_key: os.environ/CLOUDFLARE_API_KEY
+
+  # ===== OpenRouter (нужен прокси при блокировке региона) =====
+  - model_name: or-gemma-4-31b
+    litellm_params:
+      model: openrouter/google/gemma-4-31b-it:free
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  - model_name: or-nemotron-lightning
+    litellm_params:
+      model: openrouter/nvidia/nemotron-3.5-lightning:free
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  - model_name: or-nemotron-super-vl
+    litellm_params:
+      model: openrouter/nvidia/nemotron-3.5-super-vl:free
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  - model_name: or-flint
+    litellm_params:
+      model: openrouter/recursive/flint-v1.1:free
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  # ===== Pollinations (OpenAI-совместимый API, ключ sk_ из enter.pollinations.ai) =====
+  - model_name: pollinations-codex
+    litellm_params:
+      model: openai/openai/gpt-5.3-codex
+      api_base: https://gen.pollinations.ai/v1
+      api_key: os.environ/POLLINATIONS_API_KEY
+
+  - model_name: pollinations-deepseek
+    litellm_params:
+      model: openai/deepseek/deepseek-v4.1-flash-1017
+      api_base: https://gen.pollinations.ai/v1
+      api_key: os.environ/POLLINATIONS_API_KEY
+
+  - model_name: pollinations-nano
+    litellm_params:
+      model: openai/openai/gpt-5.4-nano
+      api_base: https://gen.pollinations.ai/v1
+      api_key: os.environ/POLLINATIONS_API_KEY
+
+  # ===== Z.AI (сейчас ключ возвращает 429: нет баланса/пакета) =====
+  - model_name: zai-glm-4.7
+    litellm_params:
+      model: zai/glm-4.7
+      api_key: os.environ/ZAI_API_KEY
+
+  - model_name: zai-glm-5.3-flash
+    litellm_params:
+      model: zai/glm-5.3-flash
+      api_key: os.environ/ZAI_API_KEY
+
+  # ===== SambaNova (сейчас ключ возвращает 402: требуется оплата/баланс) =====
+  - model_name: samba-gpt-oss-120b
+    litellm_params:
+      model: sambanova/gpt-oss-120b
+      api_key: os.environ/SAMBANOVA_API_KEY
+
+  - model_name: samba-glm-5.3
+    litellm_params:
+      model: sambanova/GLM-5.3
+      api_key: os.environ/SAMBANOVA_API_KEY
+
+  - model_name: samba-minimax-m3.1-flash
+    litellm_params:
+      model: sambanova/MiniMax-M3.1-Flash
+      api_key: os.environ/SAMBANOVA_API_KEY
+
+  # ===== Cohere (сейчас 403 от региона/сети; ключ и модель добавлены) =====
+  - model_name: cohere-command-a
+    litellm_params:
+      model: cohere/command-a-plus-05-2026
+      api_key: os.environ/COHERE_API_KEY
+
+  # ===== Hugging Face Inference Providers =====
+  # Сейчас токен fine-grained без права "Make calls to Inference Providers".
+  # Включите это право в настройках токена на huggingface.co/settings/tokens.
+  - model_name: hf-deepseek-v4.1-flash
+    litellm_params:
+      model: huggingface/deepseek-ai/DeepSeek-V4.1-Flash-1214
+      api_key: os.environ/HF_TOKEN
+
+  - model_name: hf-qwen3-coder-next
+    litellm_params:
+      model: huggingface/Qwen/Qwen3-Coder-Next
+      api_key: os.environ/HF_TOKEN
+
+litellm_settings:
+  drop_params: true
+  request_timeout: 600
+  fallbacks:
+    - coder:
+        - cf-qwen3.8-27b
+        - cf-gpt-oss-120b
+        - cf-qwen-coder-32b
+        - cf-glm-4.7-flash
+        - pollinations-codex
+        - pollinations-deepseek
+        - pollinations-nano
+        - or-gemma-4-31b
+        - or-nemotron-lightning
+        - or-nemotron-super-vl
+        - or-flint
+        - groq-gpt-oss-120b
+        - groq-gpt-oss-20b
+        - zai-glm-4.7
+        - zai-glm-5.3-flash
+        - samba-gpt-oss-120b
+        - samba-glm-5.3
+        - samba-minimax-m3.1-flash
+        - cohere-command-a
+        - hf-deepseek-v4.1-flash
+        - hf-qwen3-coder-next
+
+    # Резервные цепочки для ручного выбора конкретного провайдера
+    - cf-qwen3.8-27b:
+        - pollinations-codex
+        - or-flint
+        - groq-gpt-oss-120b
+        - cf-gpt-oss-120b
+    - cf-gpt-oss-120b:
+        - cf-qwen3.8-27b
+        - pollinations-codex
+        - or-flint
+    - pollinations-codex:
+        - cf-qwen3.8-27b
+        - or-flint
+        - groq-gpt-oss-120b
+    - pollinations-deepseek:
+        - cf-qwen3.8-27b
+        - or-flint
+    - or-flint:
+        - cf-qwen3.8-27b
+        - pollinations-codex
+        - groq-gpt-oss-120b
+    - or-nemotron-lightning:
+        - cf-qwen3.8-27b
+        - or-flint
+    - groq-gpt-oss-120b:
+        - cf-qwen3.8-27b
+        - pollinations-codex
+        - or-flint
+    # Сейчас эти провайдеры требуют баланс/права/смену региона —
+    # при ошибке автоматически уходят на рабочие модели
+    - zai-glm-4.7:
+        - cf-qwen3.8-27b
+        - pollinations-codex
+        - or-flint
+    - zai-glm-5.3-flash:
+        - cf-qwen3.8-27b
+        - pollinations-codex
+        - or-flint
+    - samba-gpt-oss-120b:
+        - cf-qwen3.8-27b
+        - pollinations-codex
+        - or-flint
+    - samba-glm-5.3:
+        - cf-qwen3.8-27b
+        - pollinations-codex
+    - samba-minimax-m3.1-flash:
+        - cf-qwen3.8-27b
+        - pollinations-codex
+    - cohere-command-a:
+        - cf-qwen3.8-27b
+        - pollinations-codex
+    - hf-deepseek-v4.1-flash:
+        - cf-qwen3.8-27b
+        - pollinations-codex
+    - hf-qwen3-coder-next:
+        - cf-qwen3.8-27b
+        - pollinations-codex
+
+router_settings:
+  num_retries: 0
+  allowed_fails: 0
+  cooldown_time: 30
+  enable_pre_call_checks: true
+  routing_strategy: simple-shuffle
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
